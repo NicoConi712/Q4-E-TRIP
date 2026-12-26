@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2.1">
+  <link rel="stylesheet" href="styles.css?v=2.2">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -35,6 +35,15 @@
         <div><label for="reserve">Réserve souhaitée</label><div class="suffix"><input id="reserve" type="number" min="5" max="40" value="15"><b>%</b></div></div>
       </div>
       <label for="consumption">Consommation moyenne (kWh/100 km)</label><input id="consumption" type="number" min="10" max="60" step="0.5" value="22">
+      <details class="settings">
+        <summary>Préférences de recharge</summary>
+        <div class="grid2">
+          <div><label for="preferred-power">Puissance privilégiée (kW)</label><input id="preferred-power" type="number" min="50" max="350" step="25" value="150"></div>
+          <div><label for="max-detour">Détour total maximum (km)</label><input id="max-detour" type="number" min="0" max="100" step="1" value="15"></div>
+        </div>
+        <label for="price">Prix estimé de recharge (€/kWh)</label><input id="price" type="number" min="0" max="3" step="0.01" value="0.60">
+        <p class="fine">Tarif saisi par vous, non fourni en temps réel. Les bornes plus lentes restent possibles si nécessaires.</p>
+      </details>
       <button id="plan" class="primary">Calculer mon itinéraire <span>→</span></button>
       <p class="fine">Réglages véhicule : batterie utile 77 kWh · recharge planifiée jusqu’à 80 % maximum.</p>
       <p id="status" class="status" role="status">Indiquez une destination pour commencer.</p>
@@ -43,7 +52,7 @@
     <section id="results" class="results hidden">
       <div class="stats">
         <div class="stat"><small>DISTANCE</small><strong id="distance">—</strong></div>
-        <div class="stat"><small>DURÉE</small><strong id="duration">—</strong></div>
+        <div class="stat"><small>DURÉE TOTALE</small><strong id="duration">—</strong></div>
         <div class="stat"><small>BATTERIE À L'ARRIVÉE</small><strong id="arrival">—</strong></div>
       </div>
       <div class="panel">
@@ -54,19 +63,24 @@
         <div id="nav"></div>
         <div class="legend"><span><i class="dot route-dot"></i> Itinéraire</span><span><i class="dot charger-dot"></i> Autres bornes CCS</span><span><i class="dot" style="background:#55d6a2;border:1px solid white"></i> Arrêts recommandés</span></div>
         <details><summary style="padding:12px 0;cursor:pointer;font-size:14px;color:#b9f4d4">Voir les autres bornes sur le trajet</summary><div id="charger-list" class="charger-list"></div></details>
-        <p class="fine">Estimations avec les arrêts proposés, si le plan est réalisable. Vérifiez la disponibilité, les accès et la puissance des bornes avant le départ. Google Maps peut choisir un trajet différent.</p>
+        <p class="fine">Estimations avec les arrêts proposés, si le plan est réalisable. Vérifiez la disponibilité, les accès et la puissance des bornes avant le départ. Le calcul limite les détours routiers, mais doit être vérifié notamment sur les aires d’autoroute. Google Maps peut choisir un trajet différent.</p>
       </div>
       <div class="panel">
         <div class="section-title"><span>03</span><h2>Votre estimation énergie</h2></div>
+        <div class="energy-row"><span>Conduite estimée (hors recharge)</span><strong id="drive-time">—</strong></div>
+        <div class="energy-row"><span>Détour total estimé pour recharger</span><strong id="detour-result">—</strong></div>
+        <div class="energy-row"><span>Énergie à recharger</span><strong id="charge-energy">—</strong></div>
+        <div class="energy-row"><span>Coût indicatif des recharges</span><strong id="charge-cost">—</strong></div>
+        <p class="fine">Tarif réglable, hors pertes de charge, abonnements et frais additionnels.</p>
         <div class="energy-row"><span>Énergie estimée nécessaire</span><strong id="energy">—</strong></div>
         <div class="energy-row"><span>Autonomie théorique à 100 %</span><strong id="range">—</strong></div>
         <div class="energy-row"><span>Écart par rapport à la réserve</span><strong id="reserve-gap">—</strong></div>
       </div>
     </section>
-    <footer>Q4 E-TRIP · Version 2.1 · Données cartographiques OpenStreetMap</footer>
+    <footer>Q4 E-TRIP · Version 2.2 · Données cartographiques OpenStreetMap</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=2.1"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>
