@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2.4">
+  <link rel="stylesheet" href="styles.css?v=2.5">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -73,6 +73,17 @@
         <div class="stat"><small>DURÉE TOTALE</small><strong id="duration">—</strong></div>
         <div class="stat"><small>BATTERIE À L'ARRIVÉE</small><strong id="arrival">—</strong></div>
       </div>
+      <button id="voyage-toggle" type="button" class="subtle-btn voyage-toggle">Ouvrir le mode voyage</button>
+      <section id="voyage-panel" class="panel hidden"><h2>Mode voyage</h2><p class="fine">Étapes manuelles, sans suivi GPS ni batterie en direct. Utilisez uniquement à l’arrêt.</p><div id="voyage-content"></div></section>
+      <div id="details-results">
+      <section class="panel">
+        <h2>Comparer les trois modes</h2><p class="fine">Même trajet, même départ, mêmes tarifs. La comparaison peut prendre quelques instants.</p>
+        <button id="compare-modes" type="button" class="subtle-btn">Calculer les 3 modes</button>
+        <p id="comparison-status" class="fine" role="status"></p><div id="mode-comparison" class="comparison-grid"></div>
+      </section>
+      <section class="panel">
+        <h2>Profil de batterie</h2><div id="battery-chart"></div>
+      </section>
       <div class="panel">
         <div class="section-title"><span>02</span><h2>Carte & recharge</h2></div>
         <div id="advice" class="advice" role="status"></div>
@@ -107,11 +118,12 @@
         <div class="energy-row"><span>Autonomie théorique à 100 %</span><strong id="range">—</strong></div>
         <div class="energy-row"><span>Écart par rapport à la réserve</span><strong id="reserve-gap">—</strong></div>
       </div>
+      </div>
     </section>
-    <footer>Q4 E-TRIP · Version 2.4 · Données cartographiques OpenStreetMap</footer>
+    <footer>Q4 E-TRIP · Version 2.5 · Données cartographiques OpenStreetMap</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=2.4"></script>
+  <script src="app.js?v=2.5"></script>
 </body>
 </html>
