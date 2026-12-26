@@ -53,11 +53,40 @@ function windExtra(base,speed,segments){const head=segments.map(s=>Math.max(0,s.
 function reliefExtra(base,km,heights){let up=0,down=0;for(let i=1;i<heights.length;i++){const d=heights[i]-heights[i-1];if(d>0)up+=d;else down-=d}const kwh=2100*9.81/3600000*(up/.9-down*.6);return {up,down,extra:Math.min(base*.25,Math.max(0,kwh/Math.max(1,km)*100))}}
 async function routeWind(route,departure,base){const points=samplePath(route,6),centers=points.slice(1).map((b,i)=>[(b[0]+points[i][0])/2,(b[1]+points[i][1])/2]);const q=new URLSearchParams({latitude:centers.map(p=>p[0].toFixed(2)).join(","),longitude:centers.map(p=>p[1].toFixed(2)).join(","),hourly:"wind_speed_10m,wind_direction_10m",wind_speed_unit:"kmh",timeformat:"unixtime",timezone:"GMT",forecast_days:"8"});const data=await json("https://api.open-meteo.com/v1/forecast?"+q);if(!Array.isArray(data)||data.length!==5)throw Error("Vent incomplet");const segments=data.map((v,i)=>{const h=v.hourly,t=h?.time,target=departure/1000+(route.duration+1800)*(i+.5)/5;if(!Array.isArray(t)||!t.length||target<t[0]-3600||target>t.at(-1)+3600)throw Error("Prévision indisponible");const j=t.reduce((best,n,j)=>Math.abs(n-target)<Math.abs(t[best]-target)?j:best,0),speed=h.wind_speed_10m?.[j],dir=h.wind_direction_10m?.[j];if(!Number.isFinite(speed)||speed<0||!Number.isFinite(dir))throw Error("Vent incomplet");return {speed,dir,bearing:bearing(points[i],points[i+1])}});const speed=Math.max(50,Math.min(115,route.distance/1000/(route.duration/3600||1)));return windExtra(base,speed,segments)}
 async function routeRelief(route,base){
- const km=route.distance/1000,count=Math.min(96,Math.max(6,Math.ceil(km/4)+1)),pts=samplePath(route,count),heights=[];
- const fetchBatch=async points=>{const q=new URLSearchParams({latitude:points.map(p=>p[0].toFixed(5)).join(","),longitude:points.map(p=>p[1].toFixed(5)).join(",")});const data=await json("https://elevation-api.open-meteo.com/v1/elevation?"+q,{timeoutMs:8000});if(!Array.isArray(data.elevation)||data.elevation.length!==points.length||!data.elevation.every(Number.isFinite))throw Error("Altitude incomplète");return data.elevation};
- for(let i=0;i<pts.length;i+=24){const batch=pts.slice(i,i+24);try{heights.push(...await fetchBatch(batch))}catch(e){if(batch.length<2)throw e;const mid=Math.ceil(batch.length/2);heights.push(...await fetchBatch(batch.slice(0,mid)),...await fetchBatch(batch.slice(mid)))}}
+ const km=route.distance/1000,count=Math.min(96,Math.max(6,Math.ceil(km/4)+1)),pts=samplePath(route,count);
+ const valid=(data,n)=>Array.isArray(data)&&data.length===n&&data.every(v=>Number.isFinite(v)&&v>=-500&&v<=9000);
+ const provider=async(which)=>{const heights=[];for(let i=0;i<pts.length;i+=24){const points=pts.slice(i,i+24);let values;
+ if(which==="IGN"){const q=new URLSearchParams({lat:points.map(p=>p[0].toFixed(5)).join("|"),lon:points.map(p=>p[1].toFixed(5)).join("|"),resource:"ign_rge_alti_wld",delimiter:"|",zonly:"true",measures:"false"});const data=await json("https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?"+q,{timeoutMs:10000});values=data.elevations;}
+ else {const q=new URLSearchParams({latitude:points.map(p=>p[0].toFixed(5)).join(","),longitude:points.map(p=>p[1].toFixed(5)).join(",")});const data=await json("https://elevation-api.open-meteo.com/v1/elevation?"+q,{timeoutMs:8000});values=data.elevation;}
+ if(!valid(values,points.length))throw Error("Altitude incomplète");heights.push(...values)}return heights};
+ const france=pts.every(([lat,lon])=>lat>=41&&lat<=52&&lon>=-6&&lon<=10);
+ let heights,source;const providers=france?["IGN","Open-Meteo"]:["Open-Meteo","IGN"];
+ for(const which of providers){try{heights=await provider(which);source=which==="IGN"?"IGN / RGE ALTI®":"Open-Meteo / Copernicus DEM";break}catch(e){}}
+ if(!heights)throw Error("Altitude indisponible sur les deux services");
  const info=reliefExtra(base,km,heights);const parts=Array.from({length:5},(_,i)=>{const a=Math.round(i*(count-1)/5),b=Math.round((i+1)*(count-1)/5);return reliefExtra(base,km*(b-a)/(count-1),heights.slice(a,b+1)).extra});
- return {...info,heights,parts};
+ return {...info,heights,parts,source};
+}
+function motorwayBins(route){
+ const km=route.distance/1000,bins=Array.from({length:5},()=>[]);let total=0,eligible=0;
+ if(!km||!route.legs?.length)return null;
+ for(const leg of route.legs){if(!Array.isArray(leg.steps)||!leg.steps.length)return null;
+ for(const step of leg.steps){const length=step.distance/1000,v=step.duration>0?length/step.duration*3600:0;
+ if(!Number.isFinite(length)||length<0)return null;
+ const a=total,b=total+length;total=b;
+ const cls=step.intersections?.[0]?.classes||[];
+ const motorwayRef=/(?:^|[;, /])A\s?\d{1,3}(?:$|[;, /])/.test(String(step.ref||"").toUpperCase());
+ // A long motorway step with a plausible cruising speed; avoid ramps, tolls and slow urban sections.
+ if(length<1||v<75||(!cls.includes("motorway")&&!motorwayRef))continue;
+ for(let j=0;j<5;j++){const overlap=Math.max(0,Math.min(b,km*(j+1)/5)-Math.max(a,km*j/5));if(overlap>0){bins[j].push({km:overlap,v:130});eligible+=overlap;}}
+ }}
+ if(total<km*.95||total>km*1.05||eligible<5)return null;
+ return {bins:bins.map(b=>b.length?[{km:b.reduce((n,r)=>n+r.km,0),v:130}]:[]),eligible};
+}
+function speedProfile(route){
+ const motorway=motorwayBins(route);if(motorway)return {...motorway,source:"autoroutes identifiées (hypothèse de croisière à 130 km/h)"};
+ const bins=speedBins(route);if(!bins)return {bins:null,eligible:0,source:"données routières insuffisantes"};
+ const eligible=bins.flat().filter(r=>r.v>110).reduce((sum,r)=>sum+r.km,0);
+ return {bins:eligible>=5?bins:null,eligible,source:"vitesses estimées par le moteur routier"};
 }
 function speedBins(route){
  const km=route.distance/1000,parts=Array.from({length:5},()=>[]);let total=0;
@@ -206,7 +235,7 @@ function simulate(legs,stops,battery,reserve,cons,profile={}){let soc=battery,el
  return {steps,arrival:soc,charge,elapsed,km,energy,drive,segments}}
 async function json(url,{timeoutMs=35000,...options}={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);try{const r=await fetch(url,{...options,signal:controller.signal});if(!r.ok)throw Error("Service indisponible ("+r.status+")");return await r.json()}finally{clearTimeout(timer)}}
 async function geocode(q){const coords=q.trim().match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/);if(coords&&Math.abs(Number(coords[1]))<=90&&Math.abs(Number(coords[2]))<=180)return [Number(coords[1]),Number(coords[2])];const d=await json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q),{headers:{"Accept-Language":"fr"}});if(!d.length)throw Error("Lieu introuvable : "+q);return [Number(d[0].lat),Number(d[0].lon)]}
-async function getRoute(points,annotations=false){const d=await json("https://router.project-osrm.org/route/v1/driving/"+points.map(p=>p[1]+","+p[0]).join(";")+"?overview=full&geometries=geojson&steps=false"+(annotations?"&annotations=distance,duration":""));if(d.code!=="Ok"||!d.routes?.length)throw Error("Aucun itinéraire trouvé");return d.routes[0]}
+async function getRoute(points,annotations=false){const d=await json("https://router.project-osrm.org/route/v1/driving/"+points.map(p=>p[1]+","+p[0]).join(";")+"?overview=full&geometries=geojson&steps="+(annotations?"true":"false")+(annotations?"&annotations=distance,duration":""));if(d.code!=="Ok"||!d.routes?.length)throw Error("Aucun itinéraire trouvé");return d.routes[0]}
 async function getRoadMatrix(chargers,km,start,dest,preferredPower,opts={}){
  const stations=shortlist(chargers,km,preferredPower,60,opts),nodes=[START,...stations,{key:END_KEY,km,distance:0}];
  const points=[start,...stations.map(c=>[c.lat,c.lon]),dest];
@@ -290,14 +319,14 @@ async function computeLeg(input,status=()=>{}){
  if(sharedWeather){cons=sharedWeather.cons;weatherText=sharedWeather.weatherText.replace(/ (Vitesse cible|Données de vitesse).*$/, "")}
  else{
  if(windEnabled){status("Estimation du vent…");try{const w=await routeWind(route,departure,baseCons);env.wind=w;cons+=w.extra;weatherText+=" Vent de face moyen échantillonné "+w.head.toFixed(0)+" km/h · +"+w.extra.toFixed(1)+" kWh/100 km."}catch(e){weatherText+=" Vent indisponible, sans correction."}}
- if(reliefEnabled){status("Estimation du dénivelé…");try{const h=await routeRelief(route,baseCons);env.relief=h;cons+=h.extra;weatherText+=" Relief échantillonné : +"+Math.round(h.up)+" m / −"+Math.round(h.down)+" m · +"+h.extra.toFixed(1)+" kWh/100 km (Open-Meteo / Copernicus DEM)."}catch(e){weatherText+=" Altitude indisponible, sans correction."}}
+ if(reliefEnabled){status("Estimation du dénivelé…");try{const h=await routeRelief(route,baseCons);env.relief=h;cons+=h.extra;weatherText+=" Relief échantillonné : +"+Math.round(h.up)+" m / −"+Math.round(h.down)+" m · +"+h.extra.toFixed(1)+" kWh/100 km ("+h.source+")."}catch(e){weatherText+=" Altitude indisponible, sans correction."}}
  }
- env.speedBins=env.speedBins??speedBins(route);
+ if(!env.speedSource){const p=speedProfile(route);env.speedBins=p.bins;env.speedEligible=p.eligible;env.speedSource=p.source;}
  // Keep the compact speed bins, not the large raw annotations, in saved plans.
- if(route.legs?.some(l=>l.annotation)){route={...route,legs:route.legs.map(({annotation,...leg})=>leg)};baseRouteForTrip=route;}
+ if(route.legs?.some(l=>l.annotation||l.steps)){route={...route,legs:route.legs.map(({annotation,steps,...leg})=>leg)};baseRouteForTrip=route;}
  const model=buildModel(env,km,baseCons,speed);cons=model.avg;
  const detailedProfile={...profile,model,stopMargin:margin};
- weatherText+=(env.speedBins?" Vitesse cible "+speed+" km/h sur les sections rapides estimées.":" Données de vitesse absentes : aucune correction de vitesse.");
+ weatherText+=(env.speedBins?" Vitesse cible "+speed+" km/h sur "+Math.round(env.speedEligible)+" km exploitables · "+env.speedSource+".":" Données de vitesse insuffisantes : aucune correction de vitesse.");
  if(battery<reserve){warning="Batterie de départ inférieure à la réserve de "+reserve+" %.";}else if(battery-pct(km,cons)>=reserve-1e-8){calculated=simulate(route.legs,[],battery,reserve,cons,detailedProfile)}else{status("Recherche des bornes CCS et des arrêts…");try{if(!sharedChargers)chargers=await findChargers(route);chargers=dedupeStations(chargers).map(c=>({...c,allowPublicRate:!!publicRates}));let roadMatrix=null;
  status("Comparaison des accès routiers aux bornes CCS…");
  try{await new Promise(r=>setTimeout(r,1100));roadMatrix=await getRoadMatrix(chargers,km,start,dest,preferredPower,opts)}catch(e){status("Matrice indisponible : vérification des itinéraires candidats…")}
@@ -347,18 +376,19 @@ function renderAltitude(ctx){
  for(const v of [lo,(lo+hi)/2,hi])svg.append(make("line",{x1:42,x2:342,y1:y(v),y2:y(v),stroke:"#334453"}),make("text",{x:38,y:y(v)+4,"text-anchor":"end",fill:"#aebdc8","font-size":10},Math.round(v)+"m"));
  svg.append(make("polyline",{points:h.map((v,i)=>x(i)+","+y(v)).join(" "),fill:"none",stroke:"#b9f4d4","stroke-width":2.5}));
  for(const [i,t] of [0,.5,1].entries())svg.append(make("text",{x:42+t*300,y:145,"text-anchor":i===0?"start":i===2?"end":"middle",fill:"#aebdc8","font-size":10},Math.round(ctx.km*t)+" km"));
- box.append(svg,el("p","Montées : "+Math.round(ctx.env.relief.up)+" m · descentes : "+Math.round(ctx.env.relief.down)+" m. Altitude du terrain, échantillonnage approximatif de l’itinéraire initial.","fine"));
+ box.append(svg,el("p","Montées : "+Math.round(ctx.env.relief.up)+" m · descentes : "+Math.round(ctx.env.relief.down)+" m. Altitude du terrain, échantillonnage approximatif de l’itinéraire initial · "+(ctx.env.relief.source||"Open-Meteo")+".","fine"));
 }
 async function compareSpeeds(){
  if(busy||!activePlan?.calculated)return;
  const origin=activePlan,out=$("speed-comparison"),status=$("speed-status");out.replaceChildren();
- if(!origin.env?.speedBins?.some(b=>b.some(r=>r.v>110))){status.textContent="Aucune section rapide exploitable dans les données routières. Comparaison non disponible.";return}
+ if(!origin.env?.speedSource||!origin.env?.speedBins?.some(b=>b.some(r=>r.v>110))){status.textContent="Aucune section rapide suffisamment exploitable ou ancien trajet sauvegardé. Recalculez un nouvel itinéraire pour comparer.";return}
  setBusy(true);try{
  const results=[];
  for(const speed of [110,120,130]){status.textContent="Calcul indicatif à "+speed+" km/h…";
  try{const settings={...origin.settings,"highway-speed":String(speed)};const result=speed===origin.speed?origin:await computeLeg({...newInput(origin,origin.mode),settings,baseRoute:origin.baseRoute,sharedChargers:origin.chargers.length?origin.chargers:undefined,sharedWeather:{env:origin.env,cons:origin.cons,weatherText:origin.weatherText}},()=>{});results.push({speed,result})}catch(e){results.push({speed,result:null})}}
  for(const {speed,result} of results){const card=el("div","","compare-card");card.append(el("h3",speed+" km/h"));if(result?.calculated){const c=result.calculated;card.append(el("p",fmtTime(c.elapsed)+" · "+c.steps.length+" arrêt(s)"),el("p",priceTotal(c.steps,result.prices,result.price).toFixed(2)+" € · arrivée "+displaySOC(c.arrival)+" %"),el("small",(c.energy/c.km*100).toFixed(1)+" kWh/100 km"));const button=el("button","Choisir cette vitesse","subtle-btn extra-action");button.type="button";button.addEventListener("click",()=>{if(!busy){applySettings(result.settings);savePreferences();renderPlan(result,false)}});card.append(button)}else card.append(el("p","Aucun plan validé.","fine"));out.append(card)}
- status.textContent="Simulation indicative, sans trafic réel. Respectez les limitations affichées et adaptez votre vitesse aux conditions.";
+ const signatures=results.filter(x=>x.result?.calculated).map(x=>{const c=x.result.calculated;return [fmtTime(c.elapsed),c.steps.length,priceTotal(c.steps,x.result.prices,x.result.price).toFixed(2),(c.energy/c.km*100).toFixed(1)].join("|")});
+ status.textContent=Math.round(origin.env.speedEligible)+" km exploitables · "+origin.env.speedSource+". "+(signatures.length===3&&new Set(signatures).size===1?"Différence trop faible pour être visible à la précision affichée. ":"")+"Simulation indicative, sans trafic réel ni connaissance des limitations exactes. Respectez les limitations affichées et adaptez votre vitesse aux conditions.";
  }finally{setBusy(false)}
 }
 async function nearbySearch(){
@@ -407,4 +437,4 @@ if(typeof document!=="undefined"){
  $("plan").addEventListener("click",plan);$("locate").addEventListener("click",()=>{$("start").value="Ma position";savePreferences();$("status").textContent="Votre position sera utilisée au calcul."});
  if("serviceWorker" in navigator&&location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}))
 }
-if(typeof module!=="undefined")module.exports={pct,haversine,pathMetrics,nearest,ccs,power,shortlist,candidatePaths,selectStops,planWithRetries,simulate,stationKey,edgeKey,googleURL,appleURL,network,tariff,priceTotal,chargeMinutes,weatherFactor,weatherConsumption,effectiveReserve,planScore,googleTripURL,batterySeries,simpleRate,stationRate,tariffInfo,sameSite,dedupeStations,evseIds,liveStatus,windExtra,reliefExtra,bearing,samplePath,buildModel,speedBins,legEstimate,displaySOC,requiredReserve};
+if(typeof module!=="undefined")module.exports={pct,haversine,pathMetrics,nearest,ccs,power,shortlist,candidatePaths,selectStops,planWithRetries,simulate,stationKey,edgeKey,googleURL,appleURL,network,tariff,priceTotal,chargeMinutes,weatherFactor,weatherConsumption,effectiveReserve,planScore,googleTripURL,batterySeries,simpleRate,stationRate,tariffInfo,sameSite,dedupeStations,evseIds,liveStatus,windExtra,reliefExtra,bearing,samplePath,buildModel,speedBins,motorwayBins,speedProfile,legEstimate,displaySOC,requiredReserve};
