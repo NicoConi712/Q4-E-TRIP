@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=2.1">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -48,11 +48,12 @@
       </div>
       <div class="panel">
         <div class="section-title"><span>02</span><h2>Carte & recharge</h2></div>
-        <div id="map"></div>
+        <div id="advice" class="advice" role="status"></div>
         <div id="stops" class="steps"></div>
+        <div id="map"></div>
         <div id="nav"></div>
-        <div class="legend"><span><i class="dot route-dot"></i> Itinéraire</span><span><i class="dot charger-dot"></i> Bornes trouvées</span></div>
-        <div id="charger-list" class="charger-list"></div>
+        <div class="legend"><span><i class="dot route-dot"></i> Itinéraire</span><span><i class="dot charger-dot"></i> Autres bornes CCS</span><span><i class="dot" style="background:#55d6a2;border:1px solid white"></i> Arrêts recommandés</span></div>
+        <details><summary style="padding:12px 0;cursor:pointer;font-size:14px;color:#b9f4d4">Voir les autres bornes sur le trajet</summary><div id="charger-list" class="charger-list"></div></details>
         <p class="fine">Estimations avec les arrêts proposés, si le plan est réalisable. Vérifiez la disponibilité, les accès et la puissance des bornes avant le départ. Google Maps peut choisir un trajet différent.</p>
       </div>
       <div class="panel">
@@ -60,13 +61,12 @@
         <div class="energy-row"><span>Énergie estimée nécessaire</span><strong id="energy">—</strong></div>
         <div class="energy-row"><span>Autonomie théorique à 100 %</span><strong id="range">—</strong></div>
         <div class="energy-row"><span>Écart par rapport à la réserve</span><strong id="reserve-gap">—</strong></div>
-        <div id="advice" class="advice"></div>
       </div>
     </section>
-    <footer>Q4 E-TRIP · Version 2.0 · Données cartographiques OpenStreetMap</footer>
+    <footer>Q4 E-TRIP · Version 2.1 · Données cartographiques OpenStreetMap</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=2.1"></script>
 </body>
 </html>
