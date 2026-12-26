@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -21,7 +21,7 @@
     <section class="hero">
       <div class="eyebrow">PLANIFICATEUR ÉLECTRIQUE</div>
       <h1>La route, <span>sans stress.</span></h1>
-      <p>Préparez votre trajet et repérez les bornes de recharge sur votre route.</p>
+      <p>Calculez vos arrêts de recharge et lancez la navigation vers chaque étape.</p>
     </section>
 
     <section class="panel route-panel">
@@ -32,10 +32,11 @@
       <input id="destination" placeholder="Ville, adresse ou lieu" autocomplete="off">
       <div class="grid2">
         <div><label for="battery">Batterie au départ</label><div class="suffix"><input id="battery" type="number" min="5" max="100" value="100"><b>%</b></div></div>
-        <div><label for="reserve">Réserve souhaitée</label><div class="suffix"><input id="reserve" type="number" min="5" max="40" value="10"><b>%</b></div></div>
+        <div><label for="reserve">Réserve souhaitée</label><div class="suffix"><input id="reserve" type="number" min="5" max="40" value="15"><b>%</b></div></div>
       </div>
+      <label for="consumption">Consommation moyenne (kWh/100 km)</label><input id="consumption" type="number" min="10" max="60" step="0.5" value="22">
       <button id="plan" class="primary">Calculer mon itinéraire <span>→</span></button>
-      <p class="fine">Réglages véhicule : batterie utile 77 kWh · consommation de référence 22 kWh/100 km.</p>
+      <p class="fine">Réglages véhicule : batterie utile 77 kWh · recharge planifiée jusqu’à 80 % maximum.</p>
       <p id="status" class="status" role="status">Indiquez une destination pour commencer.</p>
     </section>
 
@@ -43,14 +44,16 @@
       <div class="stats">
         <div class="stat"><small>DISTANCE</small><strong id="distance">—</strong></div>
         <div class="stat"><small>DURÉE</small><strong id="duration">—</strong></div>
-        <div class="stat"><small>BATTERIE À L'ARRIVÉE*</small><strong id="arrival">—</strong></div>
+        <div class="stat"><small>BATTERIE À L'ARRIVÉE</small><strong id="arrival">—</strong></div>
       </div>
       <div class="panel">
         <div class="section-title"><span>02</span><h2>Carte & recharge</h2></div>
         <div id="map"></div>
+        <div id="stops" class="steps"></div>
+        <div id="nav"></div>
         <div class="legend"><span><i class="dot route-dot"></i> Itinéraire</span><span><i class="dot charger-dot"></i> Bornes trouvées</span></div>
         <div id="charger-list" class="charger-list"></div>
-        <p class="fine">* Estimation théorique sans arrêt de recharge. Les bornes affichées sont des points de recharge repérés à proximité du corridor de trajet ; leur disponibilité et leur compatibilité doivent être vérifiées.</p>
+        <p class="fine">Estimations avec les arrêts proposés, si le plan est réalisable. Vérifiez la disponibilité, les accès et la puissance des bornes avant le départ. Google Maps peut choisir un trajet différent.</p>
       </div>
       <div class="panel">
         <div class="section-title"><span>03</span><h2>Votre estimation énergie</h2></div>
@@ -60,10 +63,10 @@
         <div id="advice" class="advice"></div>
       </div>
     </section>
-    <footer>Q4 E-TRIP · Prototype personnel v1 · Données cartographiques OpenStreetMap</footer>
+    <footer>Q4 E-TRIP · Version 2.0 · Données cartographiques OpenStreetMap</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

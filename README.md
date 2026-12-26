@@ -1,4 +1,4 @@
-# Q4 E-TRIP — prototype PWA v1
+# Q4 E-TRIP — PWA v2
 
 Planificateur personnel de trajet pour Audi Q4 e-tron 40 (batterie utile paramétrée à 77 kWh, consommation de référence 22 kWh/100 km).
 
@@ -8,7 +8,7 @@ Planificateur personnel de trajet pour Audi Q4 e-tron 40 (batterie utile paramé
 - Calcul d'un itinéraire routier.
 - Carte interactive.
 - Recherche de points de recharge OpenStreetMap autour du corridor de trajet.
-- Estimation énergétique simple selon batterie au départ et réserve souhaitée.
+- Planification automatique CCS, vérification des distances routières par étape, consommation et réserve réglables, durée indicative de recharge et liens Google Maps / Apple Plans.
 - Installation PWA sur iPhone une fois hébergée en HTTPS.
 
 ## Dépendances et données
@@ -35,3 +35,6 @@ Le prototype ne nécessite pas de clé API. Pour un usage régulier, il faudra c
 - Prévisions météo, température et estimation de consommation ajustée.
 - Export de chaque étape vers Apple Plans.
 - Backend sécurisé pour les clés API et les fournisseurs professionnels.
+
+## Version 2
+Le calcul utilise les bornes CCS explicitement renseignées et accessibles selon OpenStreetMap. Il privilégie un nombre minimal d'arrêts, puis les détours faibles et la puissance connue. Les étapes choisies sont recalculées via OSRM ; un plan irréalisable est signalé, sans promesse de couverture exhaustive. Limite de recharge à 80 %, moyenne estimée à 65 % de la puissance annoncée plafonnée à 90 kW (50 kW supposés si inconnue), 5 min de marge par arrêt. Pas de donnée en temps réel. Les liens Google Maps ouvrent chaque étape depuis la position courante, sans clé API ; Google Maps peut recalculer une route différente. Les services publics sont gratuits pour usage personnel raisonnable mais soumis à leurs limites.
