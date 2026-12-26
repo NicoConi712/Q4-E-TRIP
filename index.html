@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2.9">
+  <link rel="stylesheet" href="styles.css?v=3.0">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -70,6 +70,7 @@
       <p id="status" class="status" role="status">Indiquez une destination pour commencer.</p>
       <details class="history"><summary>Trajets récents</summary><div id="history-list"></div><button id="clear-history" type="button" class="subtle-btn">Effacer les trajets récents</button><p class="fine">Réglages et cinq derniers trajets calculés mémorisés uniquement sur votre appareil, si le navigateur l’autorise.</p></details>
     <details class="history"><summary>Trajet sauvegardé</summary><p id="saved-info" class="fine" role="status"></p><button id="restore-plan" type="button" class="subtle-btn">Retrouver mon itinéraire</button><button id="delete-plan" type="button" class="subtle-btn">Supprimer le trajet sauvegardé</button><p class="fine">La sauvegarde contient les coordonnées, le parcours et les arrêts sur cet appareil. Les données peuvent être anciennes.</p></details>
+    <details class="history"><summary>★ Mes stations favorites</summary><p class="fine">Mémorisez une station depuis sa fiche. Les favoris restent sur cet appareil ; ils ne changent pas automatiquement le calcul du trajet.</p><div id="station-fav-list"></div><p id="station-fav-status" class="fine" role="status"></p></details>
     <details class="history"><summary>Mon carnet de recharges</summary><label for="log-network">Réseau ou lieu</label><input id="log-network" maxlength="80" placeholder="Ex. Tesla, Ionity, domicile"><div class="grid2"><div><label for="log-kwh">kWh facturés</label><input id="log-kwh" type="number" min="0.1" max="150" step="0.1"></div><div><label for="log-cost">Prix payé (€)</label><input id="log-cost" type="number" min="0" max="500" step="0.01"></div></div><label for="log-minutes">Durée (min)</label><input id="log-minutes" type="number" min="1" max="1440" step="1"><button id="log-add" type="button" class="subtle-btn">Ajouter la recharge</button><p id="log-status" class="fine" role="status"></p><p id="log-total" class="fine"></p><div id="log-list"></div><p class="fine">Les 200 dernières recharges saisies sont conservées sur cet appareil, sans synchronisation.</p></details>
     </section>
 
@@ -80,7 +81,7 @@
         <div class="stat"><small>BATTERIE À L'ARRIVÉE</small><strong id="arrival">—</strong></div>
       </div>
       <button id="voyage-toggle" type="button" class="subtle-btn voyage-toggle">Ouvrir le mode voyage</button>
-      <section id="voyage-panel" class="panel hidden"><h2>Mode voyage</h2><p class="fine">Étapes manuelles, sans suivi GPS ni batterie en direct. Utilisez uniquement à l’arrêt.</p><div id="voyage-content"></div></section>
+      <section id="voyage-panel" class="panel hidden"><h2>Mode voyage</h2><p class="fine">Prochaine étape · à utiliser uniquement à l’arrêt.</p><div id="voyage-content"></div></section>
       <div id="details-results">
       <section class="panel">
         <h2>Comparer les trois modes</h2><p class="fine">Même trajet, même départ, mêmes tarifs. La comparaison peut prendre quelques instants.</p>
@@ -130,10 +131,10 @@
       </div>
       </div>
     </section>
-    <footer>Q4 E-TRIP · Version 2.9 · Données cartographiques OpenStreetMap · Météo et altitude Open-Meteo / Copernicus DEM · IGN / RGE ALTI® · Données IRVE : Point d’Accès National / QualiCharge (data.gouv.fr)</footer>
+    <footer>Q4 E-TRIP · Version 3.0 · Données cartographiques OpenStreetMap · Météo et altitude Open-Meteo / Copernicus DEM · IGN / RGE ALTI® · Données IRVE : Point d’Accès National / QualiCharge (data.gouv.fr)</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=2.9"></script>
+  <script src="app.js?v=3.0"></script>
 </body>
 </html>
