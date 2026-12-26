@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101820">
+  <meta name="description" content="Q4 E-TRIP — planificateur de trajet et de recharge pour Audi Q4 e-tron 40.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+  <title>Q4 E-TRIP</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><div class="logo">Q4</div><div><strong>Q4 E-TRIP</strong><small>Votre copilote électrique</small></div></div>
+    <span class="pill">AUDI Q4 e-tron 40</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow">PLANIFICATEUR ÉLECTRIQUE</div>
+      <h1>La route, <span>sans stress.</span></h1>
+      <p>Préparez votre trajet et repérez les bornes de recharge sur votre route.</p>
+    </section>
+
+    <section class="panel route-panel">
+      <div class="section-title"><span>01</span><h2>Votre trajet</h2></div>
+      <label for="start">Départ</label>
+      <div class="input-row"><input id="start" value="Ma position" autocomplete="off"><button id="locate" class="icon-btn" title="Utiliser ma position">◎</button></div>
+      <label for="destination">Destination</label>
+      <input id="destination" placeholder="Ville, adresse ou lieu" autocomplete="off">
+      <div class="grid2">
+        <div><label for="battery">Batterie au départ</label><div class="suffix"><input id="battery" type="number" min="5" max="100" value="100"><b>%</b></div></div>
+        <div><label for="reserve">Réserve souhaitée</label><div class="suffix"><input id="reserve" type="number" min="5" max="40" value="10"><b>%</b></div></div>
+      </div>
+      <button id="plan" class="primary">Calculer mon itinéraire <span>→</span></button>
+      <p class="fine">Réglages véhicule : batterie utile 77 kWh · consommation de référence 22 kWh/100 km.</p>
+      <p id="status" class="status" role="status">Indiquez une destination pour commencer.</p>
+    </section>
+
+    <section id="results" class="results hidden">
+      <div class="stats">
+        <div class="stat"><small>DISTANCE</small><strong id="distance">—</strong></div>
+        <div class="stat"><small>DURÉE</small><strong id="duration">—</strong></div>
+        <div class="stat"><small>BATTERIE À L'ARRIVÉE*</small><strong id="arrival">—</strong></div>
+      </div>
+      <div class="panel">
+        <div class="section-title"><span>02</span><h2>Carte & recharge</h2></div>
+        <div id="map"></div>
+        <div class="legend"><span><i class="dot route-dot"></i> Itinéraire</span><span><i class="dot charger-dot"></i> Bornes trouvées</span></div>
+        <div id="charger-list" class="charger-list"></div>
+        <p class="fine">* Estimation théorique sans arrêt de recharge. Les bornes affichées sont des points de recharge repérés à proximité du corridor de trajet ; leur disponibilité et leur compatibilité doivent être vérifiées.</p>
+      </div>
+      <div class="panel">
+        <div class="section-title"><span>03</span><h2>Votre estimation énergie</h2></div>
+        <div class="energy-row"><span>Énergie estimée nécessaire</span><strong id="energy">—</strong></div>
+        <div class="energy-row"><span>Autonomie théorique à 100 %</span><strong id="range">—</strong></div>
+        <div class="energy-row"><span>Écart par rapport à la réserve</span><strong id="reserve-gap">—</strong></div>
+        <div id="advice" class="advice"></div>
+      </div>
+    </section>
+    <footer>Q4 E-TRIP · Prototype personnel v1 · Données cartographiques OpenStreetMap</footer>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
