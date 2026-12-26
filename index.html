@@ -8,7 +8,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=2.3">
+  <link rel="stylesheet" href="styles.css?v=2.4">
   <title>Q4 E-TRIP</title>
 </head>
 <body>
@@ -35,8 +35,14 @@
         <div><label for="reserve">Réserve souhaitée</label><div class="suffix"><input id="reserve" type="number" min="5" max="40" value="15"><b>%</b></div></div>
       </div>
       <label for="consumption">Consommation moyenne (kWh/100 km)</label><input id="consumption" type="number" min="10" max="60" step="0.5" value="22">
+      <label for="trip-mode">Priorité du trajet</label>
+      <select id="trip-mode"><option value="fast">Rapide · limiter le temps</option><option value="eco">Économique · limiter le coût</option><option value="comfort">Confort · réserve +10 points</option></select>
+      <p class="fine">Comparaison des itinéraires candidats, sans garantie d’optimum. Le mode confort ajoute 10 points à la réserve, y compris à l’arrivée.</p>
+      <label for="departure-at">Date et heure de départ (facultatif)</label>
+      <input id="departure-at" type="datetime-local">
+      <p class="fine">Vide = maintenant. Jusqu’à 7 jours à l’avance, heure de votre appareil. Sans trafic en direct.</p>
       <label class="check-row" for="weather-auto"><input id="weather-auto" type="checkbox">Ajuster la consommation avec la météo du trajet</label>
-      <p class="fine">Activez seulement si la consommation saisie n’intègre pas déjà le froid ou la chaleur. Météo Open-Meteo, pour un départ immédiat.</p>
+      <p class="fine">Activez seulement si la consommation saisie n’intègre pas déjà le froid ou la chaleur. Météo Open-Meteo, selon votre heure de départ.</p>
       <details class="settings">
         <summary>Préférences de recharge</summary>
         <div class="grid2">
@@ -48,6 +54,7 @@
           <div><label for="peak">Puissance DC max de votre Q4 (kW)</label><input id="peak" type="number" min="50" max="160" step="5" value="135"></div>
           <div><label for="charge-condition">Conditions de batterie</label><select id="charge-condition"><option value="1">Normales</option><option value="0.75">Froide (−25 %)</option><option value="0.6">Très froide (−40 %)</option></select></div>
         </div>
+        <details class="network-settings"><summary>Réseaux favoris</summary><p class="fine">Favorisés au calcul, sans exclure les autres bornes nécessaires.</p><div class="grid2 favorite-grid"><label class="check-row"><input type="checkbox" id="favorite-Electra">Electra</label><label class="check-row"><input type="checkbox" id="favorite-Ionity">Ionity</label><label class="check-row"><input type="checkbox" id="favorite-Fastned">Fastned</label><label class="check-row"><input type="checkbox" id="favorite-Tesla">Tesla</label><label class="check-row"><input type="checkbox" id="favorite-TotalEnergies">TotalEnergies</label><label class="check-row"><input type="checkbox" id="favorite-Allego">Allego</label><label class="check-row"><input type="checkbox" id="favorite-Engie">Engie</label><label class="check-row"><input type="checkbox" id="favorite-Autres">Autres</label></div></details>
         <details class="network-settings"><summary>Tarifs par réseau (€/kWh)</summary><div class="grid2">
           <div><label for="price-Electra">Electra</label><input id="price-Electra" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Ionity">Ionity</label><input id="price-Ionity" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Fastned">Fastned</label><input id="price-Fastned" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Tesla">Tesla</label><input id="price-Tesla" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-TotalEnergies">TotalEnergies</label><input id="price-TotalEnergies" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Allego">Allego</label><input id="price-Allego" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Engie">Engie</label><input id="price-Engie" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div><div><label for="price-Autres">Autres</label><input id="price-Autres" type="number" min="0" max="3" step="0.01" placeholder="Tarif par défaut"></div>
         </div></details>
@@ -57,6 +64,7 @@
       <p class="fine">Réglages véhicule : batterie utile 77 kWh · recharge planifiée jusqu’à 80 % maximum.</p>
       <p id="status" class="status" role="status">Indiquez une destination pour commencer.</p>
       <details class="history"><summary>Trajets récents</summary><div id="history-list"></div><button id="clear-history" type="button" class="subtle-btn">Effacer les trajets récents</button><p class="fine">Réglages et cinq derniers trajets calculés mémorisés uniquement sur votre appareil, si le navigateur l’autorise.</p></details>
+    <details class="history"><summary>Trajet sauvegardé</summary><p id="saved-info" class="fine" role="status"></p><button id="restore-plan" type="button" class="subtle-btn">Retrouver mon itinéraire</button><button id="delete-plan" type="button" class="subtle-btn">Supprimer le trajet sauvegardé</button><p class="fine">La sauvegarde contient les coordonnées, le parcours et les arrêts sur cet appareil. Les données peuvent être anciennes.</p></details>
     </section>
 
     <section id="results" class="results hidden">
@@ -68,6 +76,10 @@
       <div class="panel">
         <div class="section-title"><span>02</span><h2>Carte & recharge</h2></div>
         <div id="advice" class="advice" role="status"></div>
+        <p id="plan-assumptions" class="fine"></p>
+        <div class="energy-row"><span>Arrivée estimée à destination</span><strong id="eta">—</strong></div>
+        <button id="save-plan" class="subtle-btn" type="button">Sauvegarder cet itinéraire</button>
+        <p id="save-feedback" class="fine" role="status"></p>
         <div class="replan-box">
           <h3>Recalcul en cours de trajet</h3>
           <label for="actual-battery">Batterie réelle actuelle (%)</label>
@@ -96,10 +108,10 @@
         <div class="energy-row"><span>Écart par rapport à la réserve</span><strong id="reserve-gap">—</strong></div>
       </div>
     </section>
-    <footer>Q4 E-TRIP · Version 2.3 · Données cartographiques OpenStreetMap</footer>
+    <footer>Q4 E-TRIP · Version 2.4 · Données cartographiques OpenStreetMap</footer>
   </main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="app.js?v=2.3"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>

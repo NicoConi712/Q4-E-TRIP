@@ -24,16 +24,22 @@ function chargeMinutes(c,from,to,profile={}){
 }
 function weatherFactor(t){return Math.min(.30,Math.max(0,(15-t)*.012,(t-30)*.008))}
 function weatherConsumption(base,temps){return base*(1+temps.reduce((sum,t)=>sum+weatherFactor(t),0)/temps.length)}
-async function routeWeather(route){
+async function routeWeather(route,departure=Date.now()){
  const m=pathMetrics(route.geometry.coordinates,route.distance/1000),length=m.cumulative.at(-1),fractions=[0,.5,1];
  const pts=fractions.map(f=>m.pts[m.cumulative.findIndex(d=>d>=length*f)]||m.pts.at(-1));
- const q=new URLSearchParams({latitude:pts.map(p=>p[0].toFixed(1)).join(","),longitude:pts.map(p=>p[1].toFixed(1)).join(","),hourly:"temperature_2m",timeformat:"unixtime",timezone:"GMT",forecast_days:"3"});
+ const q=new URLSearchParams({latitude:pts.map(p=>p[0].toFixed(1)).join(","),longitude:pts.map(p=>p[1].toFixed(1)).join(","),hourly:"temperature_2m",timeformat:"unixtime",timezone:"GMT",forecast_days:"8"});
  const raw=await json("https://api.open-meteo.com/v1/forecast?"+q);const data=Array.isArray(raw)?raw:[raw];
  if(data.length!==3)throw Error("Météo incomplète");
- const now=Date.now()/1000,temps=data.map((x,i)=>{const t=x.hourly?.time,v=x.hourly?.temperature_2m,target=now+(route.duration+1800)*fractions[i];if(!Array.isArray(t)||!Array.isArray(v)||!t.length)throw Error("Météo indisponible");let idx=t.reduce((best,n,j)=>Math.abs(n-target)<Math.abs(t[best]-target)?j:best,0);if(!Number.isFinite(v[idx])||target>t.at(-1)+3600)throw Error("Météo incomplète");return v[idx]});
+ const now=departure/1000,temps=data.map((x,i)=>{const t=x.hourly?.time,v=x.hourly?.temperature_2m,target=now+(route.duration+1800)*fractions[i];if(!Array.isArray(t)||!Array.isArray(v)||!t.length)throw Error("Météo indisponible");let idx=t.reduce((best,n,j)=>Math.abs(n-target)<Math.abs(t[best]-target)?j:best,0);if(!Number.isFinite(v[idx])||target>t.at(-1)+3600||target<t[0]-3600)throw Error("Météo incomplète");return v[idx]});
  return temps;
 }
 function googleURL(lat,lon){return "https://www.google.com/maps/dir/?"+new URLSearchParams({api:"1",destination:lat+","+lon,travelmode:"driving",dir_action:"navigate"}).toString()}
+const MODES={fast:"Rapide",eco:"Économique",comfort:"Confort"};
+function effectiveReserve(reserve,mode){return reserve+(mode==="comfort"?10:0)}
+function favoritePenalty(c,opts){return opts.favorites?.length&&!opts.favorites.includes(network(c))?4:0}
+function planScore(sim,stops,detour,opts={}){const other=stops.reduce((n,c)=>n+favoritePenalty(c,opts),0);const time=sim.elapsed+1.1*detour+powerPenalty(stops,opts.preferredPower??150)+other;return opts.mode==="eco"?priceTotal(sim.steps,opts.prices,opts.price??.6)+other*.1+time*.005:time}
+function googleTripURL(ctx){if(ctx.stops.length>3)return null;const p=new URLSearchParams({api:"1",origin:ctx.start.join(","),destination:ctx.dest.join(","),travelmode:"driving"});if(ctx.stops.length)p.set("waypoints",ctx.stops.map(c=>c.lat+","+c.lon).join("|"));return "https://www.google.com/maps/dir/?"+p}
+function clock(ms,minutes=0){return new Date(ms+minutes*60000).toLocaleString("fr-FR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})}
 function appleURL(lat,lon){return "https://maps.apple.com/?"+new URLSearchParams({daddr:lat+","+lon,dirflg:"d"}).toString()}
 // Directional road graph. A station on the opposite carriageway is penalized
 // by the actual inbound/outbound road distance, not just its straight-line proximity.
@@ -43,14 +49,14 @@ function stationKey(c){return c.key||c.lat+","+c.lon+","+c.km}
 function edgeKey(a,b){return stationKey(a)+"|"+stationKey(b)}
 function eligible(c,km){return ccs(c.tags)&&!(["private","no","customers","permit"].includes(c.tags.access))&&c.km>0.5&&c.km<km-0.5}
 function averagePower(c,profile={}){return Math.max(1,Math.min((profile.peak??135)*.77*(profile.condition??1),(power(c.tags)||50)*.90))}
-function shortlist(chargers,km,preferredPower=150,max=60){
+function shortlist(chargers,km,preferredPower=150,max=60,opts={}){
  const bucketSize=Math.max(15,km/Math.floor(max/3)),buckets=new Map();
  for(const c of chargers.filter(c=>eligible(c,km))){
   const k=Math.floor(c.km/bucketSize);
   if(!buckets.has(k))buckets.set(k,[]);
   buckets.get(k).push(c);
  }
- const score=c=>c.distance*3+(power(c.tags)>=preferredPower?0:power(c.tags)?8:14);
+ const score=c=>c.distance*3+(power(c.tags)>=preferredPower?0:power(c.tags)?8:14)+favoritePenalty(c,opts)+(opts.mode==="eco"?tariff(c,opts.prices,opts.price??.6)*35:0);
  const picked=[];
  for(const bucket of buckets.values()){
   bucket.sort((a,b)=>score(a)-score(b));
@@ -88,7 +94,7 @@ function candidatePaths(chargers,km,battery,reserve,cons,opts={}){
    const safety=actual?0:Math.min(margin,Math.max(0,available/4));
    if(pct(edge.km,cons)>available-safety+1e-8)continue;
    const charging=i===0?0:5+edge.km*cons/100/averagePower(a,profile)*60;
-   const penalty=i===0?0:power(a.tags)>=preferredPower?0:power(a.tags)?5:9;
+   const penalty=i===0?0:(power(a.tags)>=preferredPower?0:power(a.tags)?5:9)+favoritePenalty(a,opts);
    // Penalize real extra driving and favor higher power without excluding
    // slower/unknown CCS stations when they are required to keep the reserve.
    const detour=Math.max(0,edge.km-(b.km-a.km));
@@ -98,7 +104,7 @@ function candidatePaths(chargers,km,battery,reserve,cons,opts={}){
     if(final&&distance>km+maxDetour+(roadMatrix?0.25:12))continue;
     choices.push({stops:final?prev.stops:[...prev.stops,b],
       legs:[...prev.legs,{distance:edge.km*1000,duration:edge.minutes*60}],
-      distance,score:prev.score+edge.minutes+charging+penalty+detour*1.1});
+      distance,score:prev.score+(opts.mode==="eco"?(i===0?0:edge.km*cons/100*tariff(a,opts.prices,opts.price??.6))+(.005*(edge.minutes+charging+penalty+detour*1.1))+(i===0?0:favoritePenalty(a,opts)*.1):edge.minutes+charging+penalty+detour*1.1)});
    }
   }
   const byScore=choices.slice().sort((a,b)=>a.score-b.score).slice(0,10);
@@ -107,7 +113,7 @@ function candidatePaths(chargers,km,battery,reserve,cons,opts={}){
  }
  return labels.at(-1).map(p=>({...p,simulation:simulate(p.legs,p.stops,battery,reserve,cons,profile)}))
   .filter(p=>p.simulation&&p.simulation.steps.every(s=>s.kwh>0.01))
-  .sort((a,b)=>a.simulation.elapsed-b.simulation.elapsed+1.1*(a.distance-b.distance) + powerPenalty(a.stops,preferredPower)-powerPenalty(b.stops,preferredPower));
+  .sort((a,b)=>planScore(a.simulation,a.stops,Math.max(0,a.distance-km),opts)-planScore(b.simulation,b.stops,Math.max(0,b.distance-km),opts));
 }
 function powerPenalty(stops,preferredPower){return stops.reduce((sum,c)=>sum+(power(c.tags)>=preferredPower?0:power(c.tags)?5:9),0)}
 function selectStops(chargers,km,battery,reserve,cons,opts={}){
@@ -116,9 +122,9 @@ function selectStops(chargers,km,battery,reserve,cons,opts={}){
 async function planWithRetries(chargers,km,battery,reserve,cons,routeFor,progress=()=>{},pause=()=>new Promise(r=>setTimeout(r,1100)),opts={}){
  const {roadMatrix=null,maxDetour=15,preferredPower=150,baseSpeed=95,profile={}}=opts;
  const known=new Map(),seen=new Set();let margin=roadMatrix?0:5,attempts=0,best=null,validCount=0;
- const candidates=shortlist(chargers,km,preferredPower);
+ const candidates=shortlist(chargers,km,preferredPower,60,opts);
  while(attempts<8){
-  const paths=candidatePaths(candidates,km,battery,reserve,cons,{known,roadMatrix,preferredPower,maxDetour,baseSpeed,margin,profile});
+  const paths=candidatePaths(candidates,km,battery,reserve,cons,{...opts,known,roadMatrix,preferredPower,maxDetour,baseSpeed,margin,profile});
   const next=paths.find(p=>!seen.has(JSON.stringify(p.stops.map(stationKey))));
   if(!next){if(margin){margin=0;continue}break}
   const stops=next.stops,signature=JSON.stringify(stops.map(stationKey));
@@ -133,7 +139,7 @@ async function planWithRetries(chargers,km,battery,reserve,cons,routeFor,progres
   const calculated=simulate(route.legs,stops,battery,reserve,cons,profile);
   const detour=Math.max(0,route.distance/1000-km);
   if(calculated&&calculated.steps.every(s=>s.kwh>0.01)&&detour<=maxDetour+0.001){
-   const score=calculated.elapsed+1.1*detour+powerPenalty(stops,preferredPower);
+   const score=planScore(calculated,stops,detour,opts);
    if(!best||score<best.score)best={route,stops,calculated,detour,score,attempts,usedMatrix:!!roadMatrix};
    validCount++;
    if(validCount>=3)break;
@@ -147,8 +153,8 @@ function simulate(legs,stops,battery,reserve,cons,profile={}){let soc=battery,el
 async function json(url,options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),35000);try{const r=await fetch(url,{...options,signal:controller.signal});if(!r.ok)throw Error("Service indisponible ("+r.status+")");return await r.json()}finally{clearTimeout(timer)}}
 async function geocode(q){const d=await json("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q),{headers:{"Accept-Language":"fr"}});if(!d.length)throw Error("Lieu introuvable : "+q);return [Number(d[0].lat),Number(d[0].lon)]}
 async function getRoute(points){const d=await json("https://router.project-osrm.org/route/v1/driving/"+points.map(p=>p[1]+","+p[0]).join(";")+"?overview=full&geometries=geojson&steps=false");if(d.code!=="Ok"||!d.routes?.length)throw Error("Aucun itinéraire trouvé");return d.routes[0]}
-async function getRoadMatrix(chargers,km,start,dest,preferredPower){
- const stations=shortlist(chargers,km,preferredPower),nodes=[START,...stations,{key:END_KEY,km,distance:0}];
+async function getRoadMatrix(chargers,km,start,dest,preferredPower,opts={}){
+ const stations=shortlist(chargers,km,preferredPower,60,opts),nodes=[START,...stations,{key:END_KEY,km,distance:0}];
  const points=[start,...stations.map(c=>[c.lat,c.lon]),dest];
  if(stations.length===0)return null;
  const coords=points.map(p=>p[1].toFixed(6)+","+p[0].toFixed(6)).join(";");
@@ -163,36 +169,43 @@ async function getRoadMatrix(chargers,km,start,dest,preferredPower){
 }
 async function findChargers(route){const m=pathMetrics(route.geometry.coordinates,route.distance/1000);let last=-Infinity;const sample=m.pts.filter((p,i)=>{if(i===0||i===m.pts.length-1||m.cumulative[i]-last>=2){last=m.cumulative[i];return true}return false});const data=await json("https://overpass-api.de/api/interpreter",{method:"POST",body:new URLSearchParams({data:"[out:json][timeout:25];nwr[\"amenity\"=\"charging_station\"](around:3500,"+sample.map(p=>p.map(x=>x.toFixed(5)).join(",")).join(",")+");out center tags;"})});return (data.elements||[]).map(e=>{const lat=e.lat??e.center?.lat,lon=e.lon??e.center?.lon;if(!Number.isFinite(lat)||!Number.isFinite(lon))return null;return {lat,lon,tags:e.tags||{},...nearest([lat,lon],m)}}).filter(c=>c&&c.distance<=3.5).sort((a,b)=>a.km-b.km)}
 let map,routeLayer,markers;
-function drawMap(route,chargers,stops,start,end){if(typeof L==="undefined"){$("map").textContent="Carte indisponible";return}if(!map){map=L.map("map").setView([46.8,2.5],6);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);markers=L.layerGroup().addTo(map)}if(routeLayer)map.removeLayer(routeLayer);markers.clearLayers();routeLayer=L.geoJSON(route.geometry,{style:{color:"#16a477",weight:5}}).addTo(map);L.marker(start).addTo(markers).bindPopup("Départ");L.marker(end).addTo(markers).bindPopup("Destination");const others=chargers.filter(c=>ccs(c.tags)&&!stops.includes(c));const stride=Math.max(1,Math.ceil(others.length/35));const visible=[...others.filter((_,i)=>i%stride===0),...stops];for(const c of visible){const selected=stops.includes(c),el=document.createElement("span");el.textContent=name(c)+(selected?" — arrêt prévu":"");L.circleMarker([c.lat,c.lon],{radius:selected?12:4,fillColor:selected?"#55d6a2":"#efa638",color:selected?"#fff":"#b77b33",weight:selected?3:1,fillOpacity:selected?1:.65}).addTo(markers).bindPopup(el)}map.invalidateSize();map.fitBounds(routeLayer.getBounds(),{padding:[20,20]})}
+function drawMap(route,chargers,stops,start,end){if(typeof L==="undefined"){$("map").textContent="Carte indisponible";return}if(!map){map=L.map("map").setView([46.8,2.5],6);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(map);markers=L.layerGroup().addTo(map)}if(routeLayer)map.removeLayer(routeLayer);markers.clearLayers();routeLayer=L.geoJSON(route.geometry,{style:{color:"#16a477",weight:5}}).addTo(map);L.marker(start).addTo(markers).bindPopup("Départ");L.marker(end).addTo(markers).bindPopup("Destination");const keys=new Set(stops.map(stationKey));const others=chargers.filter(c=>ccs(c.tags)&&!keys.has(stationKey(c)));const stride=Math.max(1,Math.ceil(others.length/35));const visible=[...others.filter((_,i)=>i%stride===0),...stops];for(const c of visible){const selected=keys.has(stationKey(c)),el=document.createElement("span");el.textContent=name(c)+(selected?" — arrêt prévu":"");L.circleMarker([c.lat,c.lon],{radius:selected?12:4,fillColor:selected?"#55d6a2":"#efa638",color:selected?"#fff":"#b77b33",weight:selected?3:1,fillOpacity:selected?1:.65}).addTo(markers).bindPopup(el)}map.invalidateSize();map.fitBounds(routeLayer.getBounds(),{padding:[20,20]})}
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
 function navLink(label,url,secondary=false){const a=el("a",label,"navlink"+(secondary?" secondary":""));a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
 function navButtons(parent,lat,lon,label){parent.append(navLink("Google Maps · "+label,googleURL(lat,lon)),navLink("Apple Plans",appleURL(lat,lon),true))}
 function renderChargers(chargers){const list=$("charger-list");list.replaceChildren();if(!chargers.length){list.append(el("p","Aucune borne recensée dans ce corridor.","fine"));return}const compatible=chargers.filter(c=>ccs(c.tags));const sorted=(compatible.length?compatible:chargers).slice().sort((a,b)=>a.km-b.km);const stride=Math.max(1,Math.ceil(sorted.length/30));for(const c of sorted.filter((_,i)=>i%stride===0||i===sorted.length-1)){const card=el("div","","charger");card.append(el("strong",name(c)),el("small",fmtKm(c.km)+" après le départ · "+(ccs(c.tags)?"CCS indiqué":"CCS non confirmé")+" · "+(power(c.tags)?power(c.tags)+" kW":"Puissance CCS non renseignée")));navButtons(card,c.lat,c.lon,"Vers cette borne");list.append(card)}}
-const PREFERENCE_IDS=["start","destination","battery","reserve","consumption","price","max-detour","preferred-power","peak","charge-condition","weather-auto",...NETWORKS.map(n=>"price-"+n)];
+const PREFERENCE_IDS=["start","destination","battery","reserve","consumption","price","max-detour","preferred-power","peak","charge-condition","weather-auto","trip-mode","departure-at",...NETWORKS.map(n=>"favorite-"+n),...NETWORKS.map(n=>"price-"+n)];
 const SETTINGS_KEY="q4-e-trip-settings-3",HISTORY_KEY="q4-e-trip-history-3";
 function readLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch(e){return fallback}}
-function writeLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch(e){/* private browsing or storage denied */}}
+function writeLocal(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch(e){return false}}
 function gatherSettings(){const out={};for(const id of PREFERENCE_IDS){const input=$(id);if(input)out[id]=input.type==="checkbox"?input.checked:input.value}return out}
 function applySettings(values){for(const id of PREFERENCE_IDS){const input=$(id);if(!input||!Object.hasOwn(values,id))continue;if(input.type==="checkbox")input.checked=!!values[id];else input.value=values[id]}}
 function savePreferences(){writeLocal(SETTINGS_KEY,gatherSettings())}
 function renderHistory(){const list=$("history-list");list.replaceChildren();const entries=readLocal(HISTORY_KEY,[]);if(!Array.isArray(entries)||!entries.length){list.append(el("p","Aucun trajet enregistré.","fine"));return}
  for(const entry of entries){const button=el("button",(entry.settings.start||"Ma position")+" → "+entry.settings.destination,"history-item");button.type="button";button.addEventListener("click",()=>{applySettings(entry.settings);savePreferences();$("status").textContent="Trajet chargé. Vérifiez la batterie actuelle avant le calcul."});list.append(button)}
 }
-function rememberTrip(){const settings=gatherSettings();let history=readLocal(HISTORY_KEY,[]);if(!Array.isArray(history))history=[];history=history.filter(e=>e.settings?.start!==settings.start||e.settings?.destination!==settings.destination);history.unshift({settings,date:Date.now()});writeLocal(HISTORY_KEY,history.slice(0,5));renderHistory()}
+function rememberTrip(settings=gatherSettings()){let history=readLocal(HISTORY_KEY,[]);if(!Array.isArray(history))history=[];history=history.filter(e=>e.settings?.start!==settings.start||e.settings?.destination!==settings.destination);history.unshift({settings,date:Date.now()});writeLocal(HISTORY_KEY,history.slice(0,5));renderHistory()}
 function getPrices(){const out={};for(const n of NETWORKS){const raw=$("price-"+n).value.trim();if(raw){const v=Number(raw);if(!Number.isFinite(v)||v<0||v>3)throw Error("Tarif invalide : "+n);out[n]=v}}return out}
+const SAVED_KEY="q4-e-trip-saved-24";
 let activePlan=null, busy=false;
-function setBusy(value){busy=value;$("plan").disabled=value;$("replan").disabled=value;for(const b of document.querySelectorAll(".replace-station"))b.disabled=value}
+function refreshSaved(){const data=readLocal(SAVED_KEY,null);$("saved-info").textContent=data?.ctx?"Trajet mémorisé : "+data.ctx.destination+" · "+clock(data.savedAt):"Aucun trajet sauvegardé."; $("restore-plan").disabled=busy||!data?.ctx;$("delete-plan").disabled=busy||!data?.ctx;}
+function savePlan(){if(busy||!activePlan?.calculated)return;const ctx=activePlan;const ok=writeLocal(SAVED_KEY,{savedAt:Date.now(),ctx:{...ctx,chargers:ctx.chargers.slice(0,400)}});refreshSaved();$("save-feedback").textContent=ok?"Trajet sauvegardé sur cet appareil.":"Sauvegarde impossible (stockage indisponible).";}
+function restorePlan(){if(busy)return;const data=readLocal(SAVED_KEY,null),ctx=data?.ctx;if(!ctx?.calculated||!Array.isArray(ctx.stops)||!ctx.route?.geometry)return;applySettings(ctx.settings||{});savePreferences();renderPlan({...ctx,restored:true});$("status").textContent="Trajet sauvegardé chargé. Recalculez avant le départ."; $("actual-battery").value="";}
+
+function setBusy(value){busy=value;$("plan").disabled=value;$("replan").disabled=value;for(const b of document.querySelectorAll(".replace-station"))b.disabled=value; $("save-plan").disabled=value||!activePlan?.calculated;refreshSaved()}
 function renderPlan(ctx,scroll=true){
  const {route,km,chargers,stops,calculated,warning,optimization,start,dest,reserve,cons,price,prices,profile,weatherText}=ctx;
- $("stops").replaceChildren();$("nav").replaceChildren();$("charger-list").replaceChildren();
+ $("plan-assumptions").textContent="Mode "+MODES[ctx.mode]+" · départ "+ctx.battery+" % · réserve "+reserve+" % · "+clock(ctx.departure)+" (heure de votre appareil)"+(ctx.restored?" · Trajet sauvegardé : recalculez avant de partir.":"");
+ $("eta").textContent=calculated?clock(ctx.departure,calculated.elapsed):"—";
+ $("save-feedback").textContent="";$("stops").replaceChildren();$("nav").replaceChildren();$("charger-list").replaceChildren();
  $("distance").textContent=fmtKm(route.distance/1000);$("duration").textContent=fmtTime(calculated?calculated.elapsed:route.duration/60);$("arrival").textContent=calculated?(Math.floor(calculated.arrival*10)/10).toFixed(1)+" %":"—";$("energy").textContent=(route.distance/1000*cons/100).toFixed(1)+" kWh";$("range").textContent=fmtKm(7700/cons);$("reserve-gap").textContent=calculated?((calculated.arrival-reserve)*.77).toFixed(1)+" kWh":"—";
  const totalKwh=calculated?calculated.steps.reduce((sum,s)=>sum+s.kwh,0):null;const totalCost=calculated?priceTotal(calculated.steps,prices,price):null;const detour=calculated?Math.max(0,route.distance/1000-km):null;
  $("detour-result").textContent=detour===null?"—":"+"+detour.toFixed(1)+" km";$("charge-cost").textContent=totalCost===null?"—":totalCost.toFixed(2)+" €";$("charge-energy").textContent=totalKwh===null?"—":totalKwh.toFixed(1)+" kWh";$("drive-time").textContent=fmtTime(route.duration/60);
  $("used-consumption").textContent=cons.toFixed(1)+" kWh/100 km";$("weather-result").textContent=weatherText;
  const advice=$("advice");advice.className="advice"+(calculated?"":" warn");advice.textContent=calculated?(stops.length?stops.length+" recharge(s) · "+fmtTime(calculated.charge)+" de recharge estimée, incluses dans la durée totale. Objectif de réserve respecté selon votre consommation. "+optimization+" Détour total : "+detour.toFixed(1)+" km. Coût indicatif : "+totalCost.toFixed(2)+" €. Vérifiez le sens de circulation et les accès.":"Trajet réalisable sans recharge selon les hypothèses saisies."):(warning||"Aucun plan validé. Ne partez pas sans vérifier les recharges.");
- if(calculated){for(const [i,s] of calculated.steps.entries()){const c=s.station,card=el("article","","stop");const rate=tariff(c,prices,price);card.append(el("h3","Arrêt "+(i+1)+" · "+name(c)),el("p","À "+fmtKm(s.km)+" du départ · après "+fmtTime(s.elapsed)),el("p","Batterie : "+Math.floor(s.arrival)+" % → "+Math.ceil(s.departure)+" % · "+s.kwh.toFixed(1)+" kWh"),el("p","Recharge : environ "+Math.round(s.minutes)+" min · "+(power(c.tags)?power(c.tags)+" kW borne":"Puissance inconnue, hypothèse 50 kW")+" · véhicule limité à "+profile.peak+" kW"),el("p","Coût indicatif : "+(s.kwh*rate).toFixed(2)+" € à "+rate.toFixed(2)+" €/kWh ("+network(c)+")"),el("small","CCS indiqué dans OpenStreetMap ; vérifiez disponibilité, sens de circulation et tarifs."));navButtons(card,c.lat,c.lon,"Arrêt "+(i+1));addReplacement(card,i,ctx);$("stops").append(card)}navButtons($("nav"),dest[0],dest[1],"Destination finale")}
+ if(calculated){for(const [i,s] of calculated.steps.entries()){const c=s.station,card=el("article","","stop");const rate=tariff(c,prices,price);card.append(el("h3","Arrêt "+(i+1)+" · "+name(c)),el("p","À "+fmtKm(s.km)+" du départ · après "+fmtTime(s.elapsed)),el("p","Arrivée estimée : "+clock(ctx.departure,s.elapsed)+" · reprise "+clock(ctx.departure,s.elapsed+s.minutes)),el("p","Batterie : "+Math.floor(s.arrival)+" % → "+Math.ceil(s.departure)+" % · "+s.kwh.toFixed(1)+" kWh"),el("p","Recharge : environ "+Math.round(s.minutes)+" min · "+(power(c.tags)?power(c.tags)+" kW borne":"Puissance inconnue, hypothèse 50 kW")+" · véhicule limité à "+profile.peak+" kW"),el("p","Coût indicatif : "+(s.kwh*rate).toFixed(2)+" € à "+rate.toFixed(2)+" €/kWh ("+network(c)+")"),el("small","CCS indiqué dans OpenStreetMap ; vérifiez disponibilité, sens de circulation et tarifs."));navButtons(card,c.lat,c.lon,"Arrêt "+(i+1));addReplacement(card,i,ctx);$("stops").append(card)}navButtons($("nav"),dest[0],dest[1],"Destination finale");const full=googleTripURL(ctx);if(full)$("nav").append(navLink("Google Maps · Trajet avec les arrêts",full),el("p","Vérifiez que Google Maps conserve toutes les étapes. Sinon, lancez la navigation arrêt par arrêt.","fine"));else $("nav").append(el("p","Plus de 3 arrêts : utilisez les boutons de navigation étape par étape.","fine"))}
  $("results").classList.remove("hidden");drawMap(route,chargers,stops,start,dest);if(calculated&&!stops.length)$("charger-list").append(el("p","Aucune recherche de borne nécessaire pour ce trajet.","fine"));else renderChargers(chargers);
- if(scroll)$("results").scrollIntoView({behavior:"smooth",block:"start"});activePlan=ctx;
+ if(scroll)$("results").scrollIntoView({behavior:"smooth",block:"start"});activePlan=ctx;$("save-plan").disabled=busy||!calculated;
 }
 function addReplacement(card,index,ctx){
  const original=ctx.stops[index],left=index?ctx.stops[index-1].km:0,right=index+1<ctx.stops.length?ctx.stops[index+1].km:ctx.km;
@@ -203,29 +216,31 @@ function addReplacement(card,index,ctx){
  select.setAttribute("aria-label","Choisir une autre borne");const btn=el("button","Vérifier ce remplacement","replace-station"),msg=el("p","","fine");btn.type="button";
  btn.addEventListener("click",async()=>{if(busy||select.value==="")return;const c=candidates[Number(select.value)];if(!c)return;setBusy(true);msg.textContent="Vérification des distances et de la réserve…";
  try{const stops=ctx.stops.slice();stops[index]=c;const route=await getRoute([ctx.start,...stops.map(s=>[s.lat,s.lon]),ctx.dest]);const calculated=simulate(route.legs,stops,ctx.battery,ctx.reserve,ctx.cons,ctx.profile);if(!calculated||calculated.steps.some(s=>s.kwh<=0.01)||Math.max(0,route.distance/1000-ctx.km)>ctx.maxDetour+.001){msg.textContent="Remplacement impossible avec votre réserve et votre limite de détour. Plan initial conservé.";return}
- renderPlan({...ctx,stops,route,calculated,optimization:"Borne modifiée manuellement et trajet vérifié."},false);$("replan-status").textContent="Borne remplacée, trajet recalculé.";
+ renderPlan({...ctx,stops,route,calculated,restored:false,optimization:"Borne modifiée manuellement et trajet vérifié."},false);$("replan-status").textContent="Borne remplacée, trajet recalculé.";
  }catch(e){msg.textContent="Vérification indisponible. Plan initial conservé."}finally{setBusy(false)}});
  detail.append(summary,select,btn,msg);card.append(detail);
 }
-async function plan(){if(busy)return;const destination=$("destination").value.trim(),startText=$("start").value.trim(),battery=Number($("battery").value),reserve=Number($("reserve").value),baseCons=Number($("consumption").value),price=Number($("price").value),maxDetour=Number($("max-detour").value),preferredPower=Number($("preferred-power").value);let cons=baseCons;const profile={peak:Number($("peak").value),condition:Number($("charge-condition").value)};let prices;const status=s=>$("status").textContent=s;try{prices=getPrices()}catch(e){status(e.message);return}if(!Number.isFinite(profile.peak)||profile.peak<50||profile.peak>160||![1,.75,.6].includes(profile.condition)||!destination||!Number.isFinite(price)||price<0||price>3||!Number.isFinite(maxDetour)||maxDetour<0||maxDetour>100||!Number.isFinite(preferredPower)||preferredPower<50||preferredPower>350||!Number.isFinite(cons)||cons<10||cons>60||!Number.isFinite(battery)||!Number.isFinite(reserve)||battery<5||battery>100||reserve<5||reserve>40||battery<reserve){status("Vérifiez les réglages (prix, détour, puissance, consommation et batterie).");return}
+async function plan(){if(busy)return;const destination=$("destination").value.trim(),startText=$("start").value.trim(),battery=Number($("battery").value),requestedReserve=Number($("reserve").value),mode=Object.hasOwn(MODES,$("trip-mode").value)?$("trip-mode").value:"fast",reserve=effectiveReserve(requestedReserve,mode),baseCons=Number($("consumption").value),price=Number($("price").value),maxDetour=Number($("max-detour").value),preferredPower=Number($("preferred-power").value);let cons=baseCons;const profile={peak:Number($("peak").value),condition:Number($("charge-condition").value)};const dateInput=$("departure-at").value,departure=dateInput?new Date(dateInput).getTime():Date.now(),favorites=NETWORKS.filter(n=>$("favorite-"+n).checked),weatherEnabled=$("weather-auto").checked,settings=gatherSettings();let prices;const status=s=>$("status").textContent=s;try{prices=getPrices()}catch(e){status(e.message);return}if(!Number.isFinite(profile.peak)||profile.peak<50||profile.peak>160||![1,.75,.6].includes(profile.condition)||!destination||!Number.isFinite(price)||price<0||price>3||!Number.isFinite(maxDetour)||maxDetour<0||maxDetour>100||!Number.isFinite(preferredPower)||preferredPower<50||preferredPower>350||!Number.isFinite(cons)||cons<10||cons>60||!Number.isFinite(battery)||!Number.isFinite(reserve)||battery<5||battery>100||requestedReserve<5||requestedReserve>40||battery<reserve){status("Vérifiez les réglages (prix, détour, puissance, consommation et batterie).");return}
+ if(!Number.isFinite(departure)||departure<Date.now()-120000||departure>Date.now()+7*86400000){status("Choisissez une date de départ entre maintenant et les 7 prochains jours (ou laissez vide).");return}
+ const opts={mode,favorites,prices,price,preferredPower};
  savePreferences();const button=$("plan");setBusy(true);activePlan=null;button.textContent="Calcul en cours…";$("results").classList.add("hidden");$("stops").replaceChildren();$("nav").replaceChildren();$("charger-list").replaceChildren();
  try{status("Recherche du trajet…");let start;if(!startText||startText.toLowerCase()==="ma position"){start=await new Promise((resolve,reject)=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>resolve([p.coords.latitude,p.coords.longitude]),()=>reject(Error("Position refusée. Saisissez un départ.")),{enableHighAccuracy:true,timeout:12000}):reject(Error("Position indisponible")))}else{start=await geocode(startText);await new Promise(r=>setTimeout(r,1100))}const dest=await geocode(destination);let route=await getRoute([start,dest]),km=route.distance/1000,chargers=[],stops=[],calculated=null,warning="",optimization="",weatherText="Ajustement météo désactivé.";
- if($("weather-auto").checked){status("Météo prévisionnelle du trajet…");try{const temps=await routeWeather(route);cons=weatherConsumption(baseCons,temps);weatherText="Open-Meteo : "+temps.map(t=>t.toFixed(0)+" °C").join(" / ")+" · consommation de référence "+baseCons.toFixed(1)+" → "+cons.toFixed(1)+" kWh/100 km (estimation)."}catch(e){weatherText="Météo indisponible, consommation saisie conservée.";}}
+ if(weatherEnabled){status("Météo prévisionnelle du trajet…");try{const temps=await routeWeather(route,departure);cons=weatherConsumption(baseCons,temps);weatherText="Open-Meteo : "+temps.map(t=>t.toFixed(0)+" °C").join(" / ")+" · consommation de référence "+baseCons.toFixed(1)+" → "+cons.toFixed(1)+" kWh/100 km (estimation)."}catch(e){weatherText="Météo indisponible, consommation saisie conservée.";}}
  if(battery-pct(km,cons)>=reserve){calculated=simulate(route.legs,[],battery,reserve,cons,profile)}else{status("Recherche des bornes CCS et des arrêts…");try{chargers=await findChargers(route);let roadMatrix=null;
  status("Comparaison des accès routiers aux bornes CCS…");
- try{await new Promise(r=>setTimeout(r,1100));roadMatrix=await getRoadMatrix(chargers,km,start,dest,preferredPower)}catch(e){status("Matrice indisponible : vérification des itinéraires candidats…")}
- const verified=await planWithRetries(chargers,km,battery,reserve,cons,candidates=>getRoute([start,...candidates.map(c=>[c.lat,c.lon]),dest]),status,undefined,{roadMatrix,maxDetour,preferredPower,baseSpeed:Math.max(30,km/(route.duration/3600||1)),profile});
+ try{await new Promise(r=>setTimeout(r,1100));roadMatrix=await getRoadMatrix(chargers,km,start,dest,preferredPower,opts)}catch(e){status("Matrice indisponible : vérification des itinéraires candidats…")}
+ const verified=await planWithRetries(chargers,km,battery,reserve,cons,candidates=>getRoute([start,...candidates.map(c=>[c.lat,c.lon]),dest]),status,undefined,{...opts,roadMatrix,maxDetour,preferredPower,baseSpeed:Math.max(30,km/(route.duration/3600||1)),profile});
  if(verified){route=verified.route;stops=verified.stops;calculated=verified.calculated;optimization=verified.usedMatrix?"Accès routiers comparés.":"Accès vérifiés sur les itinéraires candidats (comparaison limitée)."}
  else warning="Aucun plan compatible validé avec un détour maximal de "+maxDetour+" km et la réserve de "+reserve+" %. Essayez un détour maximal plus élevé ou vérifiez manuellement les bornes CCS. Ne réduisez pas la réserve pour forcer le calcul."}catch(e){warning="Recherche de bornes ou vérification routière indisponible. Aucun plan de recharge validé."}}
- const ctx={route,km,chargers,stops,calculated,warning,optimization,start,dest,reserve,cons,price,prices,profile,weatherText,battery,maxDetour,destination};
- renderPlan(ctx);$("actual-battery").value="";$("replan-status").textContent="";status(calculated?"Calcul terminé. Vérifiez les bornes avant de partir.":"Recharge non validée. Consultez les résultats.");if(calculated)rememberTrip();
+ const ctx={route,km,chargers,stops,calculated,warning,optimization,start,dest,reserve,cons,price,prices,profile,weatherText,battery,maxDetour,destination,mode,departure,settings};
+ renderPlan(ctx);$("actual-battery").value="";$("replan-status").textContent="";status(calculated?"Calcul terminé. Vérifiez les bornes avant de partir.":"Recharge non validée. Consultez les résultats.");if(calculated)rememberTrip(settings);
  }catch(e){status(e.message||"Erreur de calcul.")}finally{setBusy(false);button.textContent="Calculer mon itinéraire →"}}
 if(typeof document!=="undefined"){
- applySettings(readLocal(SETTINGS_KEY,{}));renderHistory();
+ applySettings(readLocal(SETTINGS_KEY,{}));renderHistory();refreshSaved();$("save-plan").addEventListener("click",savePlan);$("restore-plan").addEventListener("click",restorePlan);$("delete-plan").addEventListener("click",()=>{writeLocal(SAVED_KEY,null);refreshSaved()});
  for(const id of PREFERENCE_IDS){const input=$(id);if(input)input.addEventListener("change",savePreferences)}
  $("clear-history").addEventListener("click",()=>{writeLocal(HISTORY_KEY,[]);renderHistory()});
- $("replan").addEventListener("click",()=>{if(!activePlan||busy)return;const raw=$("actual-battery").value.trim(),value=Number(raw);if(!raw||!Number.isFinite(value)||value<5||value>100||value<Number($("reserve").value)){$("replan-status").textContent="Saisissez la batterie réelle (5–100 %, supérieure ou égale à la réserve).";return}$("start").value="Ma position";$("destination").value=activePlan.destination;$("battery").value=String(value);savePreferences();$("status").textContent="Recalcul depuis votre position actuelle…";plan()});
+ $("replan").addEventListener("click",()=>{if(!activePlan||busy)return;const raw=$("actual-battery").value.trim(),value=Number(raw);if(!raw||!Number.isFinite(value)||value<5||value>100||value<activePlan.reserve){$("replan-status").textContent="Saisissez la batterie réelle (5–100 %, supérieure ou égale à la réserve effective de "+activePlan.reserve+" %).";return}applySettings(activePlan.settings||{});$("departure-at").value="";$("start").value="Ma position";$("destination").value=activePlan.destination;$("battery").value=String(value);savePreferences();$("status").textContent="Recalcul depuis votre position actuelle…";plan()});
  $("plan").addEventListener("click",plan);$("locate").addEventListener("click",()=>{$("start").value="Ma position";savePreferences();$("status").textContent="Votre position sera utilisée au calcul."});
  if("serviceWorker" in navigator&&location.protocol.startsWith("http"))window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}))
 }
-if(typeof module!=="undefined")module.exports={pct,haversine,pathMetrics,nearest,ccs,power,shortlist,candidatePaths,selectStops,planWithRetries,simulate,stationKey,edgeKey,googleURL,appleURL,network,tariff,priceTotal,chargeMinutes,weatherFactor,weatherConsumption};
+if(typeof module!=="undefined")module.exports={pct,haversine,pathMetrics,nearest,ccs,power,shortlist,candidatePaths,selectStops,planWithRetries,simulate,stationKey,edgeKey,googleURL,appleURL,network,tariff,priceTotal,chargeMinutes,weatherFactor,weatherConsumption,effectiveReserve,planScore,googleTripURL};
